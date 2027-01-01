@@ -126,9 +126,9 @@ uint8_t TXTimeOutTimer(uint8_t PTT_PIN_STATE)
 {
   unsigned long currentMillis = millis();
   if (PTT_PIN_STATE == HIGH) {
-    if (tot_values.time_out_time > 0 &&
-        (currentMillis - prevTotMillis >= (unsigned long)tot_values.time_out_time * 1000UL)) {
-      if (currentMillis - prevTotMillis >= (unsigned long)tot_values.time_out_time * 1000UL + (unsigned long)tot_values.lock_time * 1000UL) {
+    unsigned long maxTxMs = sstvTxActive ? 310000UL : ((unsigned long)tot_values.time_out_time * 1000UL);
+    if (maxTxMs > 0 && (currentMillis - prevTotMillis >= maxTxMs)) {
+      if (currentMillis - prevTotMillis >= maxTxMs + (unsigned long)tot_values.lock_time * 1000UL) {
         prevTotMillis = currentMillis;
       }
       TOT_FLAG = 1;
@@ -531,7 +531,7 @@ void loop()
     lastPttEdgeMs = millis();
   }
 
-  if (webPttActive && (millis() - lastWebPttMs > 1800UL)) {
+  if (webPttActive && (millis() - lastWebPttMs > (sstvTxActive ? 3500UL : 1800UL))) {
     setWebPttState(false);
   }
   if (webAudioRxActive && (millis() - lastAudioRxPollMs > 3500UL)) {
@@ -1169,7 +1169,7 @@ void stop_tone()
 
 static struct repeating_timer web_audio_timer;
 static bool web_audio_timer_started = false;
-static int32_t adc_dc_accum = (2048 << 8);
+static int32_t adc_dc_accum = (8192 << 8); // 4x oversampled (4 * 2048 = 8192) DC merkezi
 static uint8_t lastWebTxSample = 128;
 static uint32_t webCtcssPhaseQ16 = 0;
 static volatile uint32_t webCtcssStepQ16 = 0;
@@ -1234,15 +1234,16 @@ bool __not_in_flash_func(audio_engine_timer_cb)(struct repeating_timer *t)
   if (webPttActive && TRX_MODE == TX) {
     uint16_t head = audioTxHead;
     uint16_t tail = audioTxTail;
-    uint16_t avail = (head - tail) & (AUDIO_RING_SIZE - 1);
+    uint16_t avail = (head - tail) & (AUDIO_TX_RING_SIZE - 1);
+    uint16_t minBuf = sstvTxActive ? 2048U : 320U;
     if (webTxBuffering) {
-      if (avail >= 320) {
+      if (avail >= minBuf) {
         webTxBuffering = false;
       }
     }
     if (!webTxBuffering && avail > 0) {
       lastWebTxSample = audioTxRing[tail];
-      audioTxTail = (tail + 1) & (AUDIO_RING_SIZE - 1);
+      audioTxTail = (tail + 1) & (AUDIO_TX_RING_SIZE - 1);
     } else {
       if (avail == 0) webTxBuffering = true;
       lastWebTxSample = (uint8_t)(((uint16_t)lastWebTxSample * 15U + 128U) >> 4);
@@ -1259,30 +1260,36 @@ bool __not_in_flash_func(audio_engine_timer_cb)(struct repeating_timer *t)
     return true;
   }
 
-  // RX modunda GP26 (ADC0 - SP hatti) uzerinden 8000 Hz ornekleme
+  // RX modunda GP26 (ADC0 - SP hatti) uzerinden 4x oversampled 8000 Hz 16-bit ornekleme (+6 dB SNR)
   if (TRX_MODE == RX) {
-    uint16_t raw = (uint16_t)(adc_hw->result & 0x0FFFU);
+    int32_t sum4 = (int32_t)(adc_hw->result & 0x0FFFU);
+    for (int k = 0; k < 3; k++) {
+      hw_set_bits(&adc_hw->cs, ADC_CS_START_ONCE_BITS);
+      while (!(adc_hw->cs & ADC_CS_READY_BITS)) { tight_loop_contents(); }
+      sum4 += (int32_t)(adc_hw->result & 0x0FFFU);
+    }
     hw_set_bits(&adc_hw->cs, ADC_CS_START_ONCE_BITS);
 
-    adc_dc_accum += ((int32_t)raw - (adc_dc_accum >> 8));
-    int32_t centered = (int32_t)raw - (adc_dc_accum >> 8);
+    adc_dc_accum += (sum4 - (adc_dc_accum >> 8));
+    int32_t centered14 = sum4 - (adc_dc_accum >> 8);
     if (CHANNEL_BUSY != 0 && SQL_MODE == SQL_ON) {
-      centered = 0;
+      centered14 = 0;
     }
-    int32_t absVal = (centered < 0) ? -centered : centered;
+    int32_t centered12 = centered14 >> 2;
+    int32_t absVal = (centered12 < 0) ? -centered12 : centered12;
     uint8_t instPeak = (absVal > 511) ? 100 : (uint8_t)((absVal * 100) >> 9);
     if (instPeak > audioRxPeak) {
       audioRxPeak = instPeak;
     }
 
     if (webAudioRxActive) {
-      int32_t pcm = (centered >> 3) + 128;
-      if (pcm < 0) pcm = 0;
-      else if (pcm > 255) pcm = 255;
+      int32_t pcm16 = centered14 << 2; // tam 16-bit olcek (+-2048 ADC -> +-32768)
+      if (pcm16 < -32768) pcm16 = -32768;
+      else if (pcm16 > 32767) pcm16 = 32767;
 
-      uint16_t nextHead = (audioRxHead + 1) & (AUDIO_RING_SIZE - 1);
+      uint16_t nextHead = (audioRxHead + 1) & (AUDIO_RX_RING_SIZE - 1);
       if (nextHead != audioRxTail) {
-        audioRxRing[audioRxHead] = (uint8_t)pcm;
+        audioRxRing[audioRxHead] = (int16_t)pcm16;
         audioRxHead = nextHead;
       }
     }
@@ -1306,14 +1313,14 @@ void startWebAudioEngine()
     unsigned long now = millis();
     if (now - lastIdleAdcMs >= 2UL) {
       lastIdleAdcMs = now;
-      uint16_t raw = (uint16_t)(adc_hw->result & 0x0FFFU);
+      int32_t sum4 = (int32_t)(adc_hw->result & 0x0FFFU) << 2;
       hw_set_bits(&adc_hw->cs, ADC_CS_START_ONCE_BITS);
-      adc_dc_accum += ((int32_t)raw - (adc_dc_accum >> 8));
-      int32_t centered = (int32_t)raw - (adc_dc_accum >> 8);
+      adc_dc_accum += (sum4 - (adc_dc_accum >> 8));
+      int32_t centered12 = (sum4 - (adc_dc_accum >> 8)) >> 2;
       if (CHANNEL_BUSY != 0 && SQL_MODE == SQL_ON) {
-        centered = 0;
+        centered12 = 0;
       }
-      int32_t absVal = (centered < 0) ? -centered : centered;
+      int32_t absVal = (centered12 < 0) ? -centered12 : centered12;
       uint8_t instPeak = (absVal > 511) ? 100 : (uint8_t)((absVal * 100) >> 9);
       if (instPeak > audioRxPeak) {
         audioRxPeak = instPeak;
@@ -1333,6 +1340,7 @@ void setWebPttState(bool on)
       initWebTxPwm();
     }
   } else {
+    sstvTxActive = false;
     if (webPttActive) {
       webPttActive = false;
       webTxBuffering = true;
