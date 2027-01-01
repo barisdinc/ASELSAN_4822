@@ -14,7 +14,7 @@
 #define LASTCMD 0
 
 #define SW_MAJOR 3
-#define SW_MINOR 5
+#define SW_MINOR 6
 
 #define green_led  128
 #define yellow_led 64
@@ -59,18 +59,21 @@ extern uint8_t LST_MODE;
 extern uint8_t RF_POWER_STATE;
 extern uint8_t micTxMode;
 
-#define AUDIO_RING_SIZE  4096
-extern volatile uint8_t  audioRxRing[AUDIO_RING_SIZE];
+#define AUDIO_RX_RING_SIZE 8192
+#define AUDIO_TX_RING_SIZE 16384
+#define AUDIO_RING_SIZE    AUDIO_RX_RING_SIZE
+extern volatile int16_t  audioRxRing[AUDIO_RX_RING_SIZE];
 extern volatile uint16_t audioRxHead;
 extern volatile uint16_t audioRxTail;
 extern volatile uint8_t  audioRxPeak;
-extern volatile uint8_t  audioTxRing[AUDIO_RING_SIZE];
+extern volatile uint8_t  audioTxRing[AUDIO_TX_RING_SIZE];
 extern volatile uint16_t audioTxHead;
 extern volatile uint16_t audioTxTail;
 extern volatile bool     webAudioRxActive;
 extern volatile unsigned long lastAudioRxPollMs;
 extern volatile bool     webPttActive;
 extern volatile unsigned long lastWebPttMs;
+extern volatile bool     sstvTxActive;
 void startWebAudioEngine();
 void setWebPttState(bool on);
 

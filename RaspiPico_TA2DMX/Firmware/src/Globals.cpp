@@ -102,17 +102,18 @@ void pttKey(bool on) {
   digitalWrite(TNC_PTT_PIN, on ? HIGH : LOW);
 }
 
-volatile uint8_t  audioRxRing[AUDIO_RING_SIZE];
+volatile int16_t  audioRxRing[AUDIO_RX_RING_SIZE];
 volatile uint16_t audioRxHead = 0;
 volatile uint16_t audioRxTail = 0;
 volatile uint8_t  audioRxPeak = 0;
-volatile uint8_t  audioTxRing[AUDIO_RING_SIZE];
+volatile uint8_t  audioTxRing[AUDIO_TX_RING_SIZE];
 volatile uint16_t audioTxHead = 0;
 volatile uint16_t audioTxTail = 0;
 volatile bool     webAudioRxActive = false;
 volatile unsigned long lastAudioRxPollMs = 0;
 volatile bool     webPttActive = false;
 volatile unsigned long lastWebPttMs = 0;
+volatile bool     sstvTxActive = false;
 
 String webLogBuffer = "";
 String wifiPass = "deeplabstudio";

@@ -3,11 +3,21 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <HTTPServer.h>
+#undef HTTP_MAX_CLOSE_WAIT
+#define HTTP_MAX_CLOSE_WAIT 120
+#undef HTTP_MAX_DATA_WAIT
+#define HTTP_MAX_DATA_WAIT 600
+#undef HTTP_MAX_POST_WAIT
+#define HTTP_MAX_POST_WAIT 1000
+#undef HTTP_MAX_SEND_WAIT
+#define HTTP_MAX_SEND_WAIT 1000
 #include <WebServer.h>
 #include <Updater.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include "main.h"
+#include "WebUI_SSTV.h"
 
 extern uint8_t _FS_start;
 extern uint8_t _FS_end;
@@ -832,6 +842,170 @@ const char* htmlPage = R"rawliteral(
             transition: width 0.2s;
         }
 
+        /* ====================================================================
+           SSTV DECODER / ENCODER PANELI (ROBOT36 DSP)
+           ==================================================================== */
+        .sstv-top-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            background: #0f172a;
+            color: #e2e8f0;
+            border-radius: 8px;
+            padding: 10px 14px;
+            margin-bottom: 14px;
+            font-size: 12.5px;
+        }
+        .sstv-top-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+        .sstv-chip-btn {
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid #334155;
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .sstv-chip-btn:hover { background: #334155; border-color: #60a5fa; }
+        .sstv-split {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            align-items: start;
+        }
+        @media screen and (max-width: 900px) {
+            .sstv-split { grid-template-columns: 1fr; }
+        }
+        .sstv-card {
+            background: #f8fafd;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 14px;
+        }
+        .sstv-card h4 {
+            margin: 0 0 10px 0;
+            color: #0b2545;
+            font-size: 15px;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .sstv-crt-wrap {
+            background: #090d16;
+            border: 2px solid #1e293b;
+            border-radius: 8px;
+            padding: 8px;
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .sstv-crt-wrap canvas {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+            border-radius: 4px;
+            background: #0f172a;
+        }
+        .sstv-scope-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            background: #060d1f;
+            border: 1px solid #1e293b;
+            border-radius: 6px;
+            padding: 6px 8px;
+            margin-bottom: 8px;
+        }
+        .sstv-wf-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-family: monospace;
+            font-size: 11px;
+            color: #94a3b8;
+        }
+        .sstv-scope-row canvas {
+            width: 100%;
+            height: 82px;
+            border-radius: 4px;
+            display: block;
+            image-rendering: pixelated;
+        }
+        .sstv-wf-axis {
+            display: flex;
+            justify-content: space-between;
+            font-family: monospace;
+            font-size: 10px;
+            color: #94a3b8;
+            padding: 0 2px;
+        }
+        .sstv-freq-pill {
+            font-family: monospace;
+            font-size: 12px;
+            font-weight: 700;
+            color: #38bdf8;
+        }
+        .sstv-meta-strip {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+            font-size: 11.5px;
+        }
+        .sstv-meta-pill {
+            background: #e2e8f0;
+            color: #1e293b;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-weight: 600;
+            font-family: monospace;
+        }
+        .sstv-rx-prog {
+            width: 100%;
+            height: 7px;
+            background: #cbd5e1;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+        .sstv-rx-prog-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #0284c7, #22c55e);
+            transition: width 0.15s;
+        }
+        .sstv-gal-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+        .sstv-gal-card {
+            background: #fff;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 5px;
+            text-align: center;
+        }
+        .sstv-gal-card img {
+            width: 100%;
+            height: auto;
+            border-radius: 4px;
+            display: block;
+        }
+        .sstv-gal-meta {
+            font-size: 10.5px;
+            color: #475569;
+            margin-top: 4px;
+        }
+
         @media screen and (max-width: 720px) {
             .navbar { flex-direction: column; text-align: center; }
             .nav-links { justify-content: center; }
@@ -850,13 +1024,14 @@ const char* htmlPage = R"rawliteral(
 </head>
 <body>
     <div class="navbar">
-        <h2><span id="navModel">ASELSAN 4822</span> <span id="navCallsign" class="badge-ver">%CALLSIGN%</span> <span class="badge-ver">%VERSION%</span></h2>
+        <h2><span id="navModel">ASELSAN 4822</span> <span id="navCallsign" class="badge-ver">TA2DMX</span> <span id="navVersion" class="badge-ver">v3.6</span></h2>
         <div class="nav-links">
             <button class="tablinks active" onclick="openTab(event, 'Ayarlar')">1. Canlı Kontrol &amp; Ayarlar</button>
             <button class="tablinks" onclick="openTab(event, 'APRS')">2. APRS</button>
-            <button class="tablinks" onclick="openTab(event, 'Kanallar')">3. Kanallar (CHIRP)</button>
-            <button class="tablinks" onclick="openTab(event, 'Konsol')">4. Konsol</button>
-            <button class="tablinks" onclick="openTab(event, 'OTA')">5. Sistem &amp; Güncelleme</button>
+            <button class="tablinks" onclick="openTab(event, 'SSTV')">3. SSTV</button>
+            <button class="tablinks" onclick="openTab(event, 'Kanallar')">4. Kanallar (CHIRP)</button>
+            <button class="tablinks" onclick="openTab(event, 'Konsol')">5. Konsol</button>
+            <button class="tablinks" onclick="openTab(event, 'OTA')">6. Sistem &amp; Güncelleme</button>
         </div>
     </div>
 
@@ -1018,8 +1193,8 @@ const char* htmlPage = R"rawliteral(
                     <button type="button" class="btn-audio-rx" id="btnAudioRx" onclick="toggleWebAudioRx(false)">🔊 Web Ses Dinle (RX)</button>
                     <div class="rx-vol-wrap" title="Web Hoparlör Ses Seviyesi">
                         <span style="font-size:12px;">🔉</span>
-                        <input type="range" class="rx-vol-slider" id="rxVolSlider" min="0" max="150" value="60" oninput="setRxVolume(false, this.value)">
-                        <span class="rx-vol-pct" id="rxVolText">%60</span>
+                        <input type="range" class="rx-vol-slider" id="rxVolSlider" min="0" max="200" value="100" oninput="setRxVolume(false, this.value)">
+                        <span class="rx-vol-pct" id="rxVolText">%100</span>
                     </div>
                     <div class="vu-box" title="SP (ADC0 / GP26) Canlı Ses Giriş Seviyesi">
                         <span class="vu-lbl" id="vuText">SES: %0</span>
@@ -1031,6 +1206,7 @@ const char* htmlPage = R"rawliteral(
                         🎙️ BAS-KONUŞ (PTT)
                     </button>
                 </div>
+                <div id="micPermHelp" style="display:none; background:#1e293b; border:1px solid #f59e0b; border-radius:6px; padding:8px 10px; margin-top:6px; font-size:11.5px; color:#f8fafc; line-height:1.45;"></div>
                 <div id="liveActionStatus" class="status-msg" style="margin-top:4px; min-height:0;"></div>
             </div>
 
@@ -1167,8 +1343,8 @@ const char* htmlPage = R"rawliteral(
                     <button type="button" class="btn-audio-rx" id="peerBtnAudioRx" onclick="toggleWebAudioRx(true)">🔊 Web Ses Dinle (RX)</button>
                     <div class="rx-vol-wrap" title="Eş Telsiz Web Hoparlör Ses Seviyesi">
                         <span style="font-size:12px;">🔉</span>
-                        <input type="range" class="rx-vol-slider" id="peerRxVolSlider" min="0" max="150" value="60" oninput="setRxVolume(true, this.value)">
-                        <span class="rx-vol-pct" id="peerRxVolText">%60</span>
+                        <input type="range" class="rx-vol-slider" id="peerRxVolSlider" min="0" max="200" value="100" oninput="setRxVolume(true, this.value)">
+                        <span class="rx-vol-pct" id="peerRxVolText">%100</span>
                     </div>
                     <div class="vu-box" title="Eş Telsiz SP (ADC0 / GP26) Canlı Ses Giriş Seviyesi">
                         <span class="vu-lbl" id="peerVuText">SES: %0</span>
@@ -1343,6 +1519,255 @@ const char* htmlPage = R"rawliteral(
         </div>
 
         <!-- ================================================================
+             3. MENU: SSTV DECODER & ENCODER (ROBOT36 DSP - 15 MOD)
+             ================================================================ -->
+        <div id="SSTV" class="tabcontent">
+            <h3>
+                <span>📺 SSTV Görüntü Alıcı (Decoder) &amp; Verici (Encoder)</span>
+                <span style="font-size:12px; font-weight:600; color:#0056b3;">Robot36 DSP &bull; 15 Standart Mod</span>
+            </h3>
+
+            <!-- Telsiz SSTV Hızlı Frekans & Squelch Barı -->
+            <div class="sstv-top-bar">
+                <div>
+                    📻 <b>Telsiz Durumu:</b> <code id="sstvRadioBanner" style="color:#38bdf8; font-weight:700;">---.--- MHz • RX</code>
+                </div>
+                <div class="sstv-top-btns">
+                    <button type="button" class="sstv-chip-btn" onclick="sstvQuickTune(145800)">🛰️ 145.800 ISS SSTV</button>
+                    <button type="button" class="sstv-chip-btn" onclick="sstvQuickTune(144500)">📡 144.500 VHF</button>
+                    <button type="button" class="sstv-chip-btn" onclick="sstvQuickTune(433400)">📡 433.400 UHF</button>
+                    <button type="button" class="sstv-chip-btn" style="border-color:#22c55e; color:#86efac;" onclick="sstvOpenMonitorSql()">🔊 Squelch Aç (Monitör)</button>
+                </div>
+            </div>
+
+            <div class="sstv-split">
+                <!-- SOL PANEL: SSTV ALICI (DECODER) -->
+                <div class="sstv-card">
+                    <h4>
+                        <span>📥 SSTV Alıcı (Decoder)</span>
+                        <span class="sstv-meta-pill" id="sstvRxModeBadge">Otomatik (VIS)</span>
+                    </h4>
+
+                    <div class="grid-2">
+                        <div>
+                            <label>Ses Giriş Kaynağı:</label>
+                            <select id="sstvRxSource">
+                                <option value="local">📻 Bu Telsiz Canlı RX (ADC0 / 8kHz)</option>
+                                <option value="peer">📻 Eş Telsiz Canlı RX (Uzak IP)</option>
+                                <option value="mic">🎙️ Cihaz Mikrofonu (Akustik)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>SSTV Modu (Robot36):</label>
+                            <select id="sstvRxMode" onchange="sstvOnRxModeChange()">
+                                <option value="AUTO">Otomatik (VIS Algıla)</option>
+                                <option value="R36">Robot 36 (VIS 8 • 320×240)</option>
+                                <option value="R72">Robot 72 (VIS 12 • 320×240)</option>
+                                <option value="M1">Martin 1 (VIS 44 • 320×256)</option>
+                                <option value="M2">Martin 2 (VIS 40 • 320×256)</option>
+                                <option value="S1">Scottie 1 (VIS 60 • 320×256)</option>
+                                <option value="S2">Scottie 2 (VIS 56 • 320×256)</option>
+                                <option value="SDX">Scottie DX (VIS 76 • 320×256)</option>
+                                <option value="PD50">PD 50 (VIS 99 • 320×240)</option>
+                                <option value="PD90">PD 90 (VIS 92 • 320×240)</option>
+                                <option value="PD120">PD 120 - ISS (VIS 95 • 640×496)</option>
+                                <option value="PD160">PD 160 (VIS 98 • 512×400)</option>
+                                <option value="PD180">PD 180 (VIS 96 • 640×496)</option>
+                                <option value="PD240">PD 240 (VIS 97 • 640×496)</option>
+                                <option value="PD290">PD 290 (VIS 94 • 800×616)</option>
+                                <option value="SC2_180">Wraase SC2-180 (VIS 55 • 320×256)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+                        <button type="button" class="btn-success" id="btnSstvRxToggle" style="width:auto; flex:1; padding:9px 12px;" onclick="sstvToggleRx()">▶ SSTV Dinlemeyi Başlat</button>
+                        <button type="button" class="btn-warning" style="width:auto; padding:9px 12px;" onclick="sstvResetRx()">🔄 Sıfırla</button>
+                        <button type="button" class="btn-primary" style="width:auto; padding:9px 12px;" onclick="sstvSaveRxPng()">💾 PNG</button>
+                        <label style="margin:0; background:#0b2545; color:#fff; padding:9px 11px; border-radius:6px; cursor:pointer; font-size:12.5px; font-weight:600;">
+                            📂 Ses Dosyası
+                            <input type="file" accept="audio/*" style="display:none;" onchange="sstvDecodeAudioFile(event)">
+                        </label>
+                    </div>
+
+                    <div class="sstv-scope-row" title="Canlı FFT Spektrum Şelalesi (900-2600 Hz)">
+                        <div class="sstv-wf-header">
+                            <span>🌊 CANLI FFT SPEKTRUM WATERFALL</span>
+                            <span style="display:flex; gap:10px; align-items:center;">
+                                <span id="sstvRxLevelReadout" style="color:#4ade80;">GİRİŞ: %0</span>
+                                <span class="sstv-freq-pill" id="sstvFreqReadout">1500 Hz</span>
+                            </span>
+                        </div>
+                        <canvas id="sstvScopeCanvas" width="320" height="82"></canvas>
+                        <div class="sstv-wf-axis">
+                            <span>900</span>
+                            <span style="color:#f87171;">1200 SYNC</span>
+                            <span style="color:#cbd5e1;">1500 SİYAH</span>
+                            <span style="color:#38bdf8;">1900 VIS</span>
+                            <span style="color:#facc15;">2300 BEYAZ</span>
+                            <span>2600 Hz</span>
+                        </div>
+                    </div>
+
+                    <div class="sstv-meta-strip">
+                        <span class="sstv-meta-pill" id="sstvRxLockBadge" style="background:#e2e8f0; color:#475569;">⚪ Bekliyor</span>
+                        <span class="sstv-meta-pill" id="sstvRxVisBadge">VIS: -</span>
+                        <span class="sstv-meta-pill" id="sstvRxLineBadge">Satır: 0 / 0</span>
+                        <span class="sstv-meta-pill" id="sstvRxSlantBadge">Eğim: +0.000%</span>
+                        <span class="sstv-meta-pill" id="sstvRxSnrBadge" style="background:#dcfce7; color:#166534;">16-Bit 4×ADC</span>
+                    </div>
+                    <div class="sstv-rx-prog"><div class="sstv-rx-prog-fill" id="sstvRxProgBar"></div></div>
+
+                    <div class="sstv-crt-wrap">
+                        <canvas id="sstvRxCanvas" width="320" height="240"></canvas>
+                    </div>
+
+                    <div id="sstvRxStatus" class="status-msg" style="color:#0b2545; margin-top:2px; margin-bottom:8px;">Hazır — Dinlemeyi başlatın veya ses dosyası yükleyin.</div>
+
+                    <div style="background:#eef4fb; border:1px solid #cbd5e1; border-radius:6px; padding:9px 10px; font-size:12px;">
+                        <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:7px;">
+                            <label style="display:inline-flex; align-items:center; gap:5px; margin:0; cursor:pointer;">
+                                <input type="checkbox" id="sstvAutoSync" checked onchange="sstvOnTuningChange()"> Otomatik Sync &amp; Eğim
+                            </label>
+                            <label style="display:inline-flex; align-items:center; gap:5px; margin:0; cursor:pointer;">
+                                <input type="checkbox" id="sstvWaterfallRoll" checked onchange="sstvOnTuningChange()"> 🌊 Akan Waterfall
+                            </label>
+                            <label style="display:inline-flex; align-items:center; gap:5px; margin:0; cursor:pointer;">
+                                <input type="checkbox" id="sstvRxMonitorAudio" checked> 🔊 Sesi Duy
+                            </label>
+                        </div>
+
+                        <div class="grid-2" style="gap:8px; margin-bottom:6px;">
+                            <div>
+                                <label style="margin-bottom:2px;">🛠️ FM Parazit / Karlanma Filtresi:</label>
+                                <select id="sstvDenoiseMode" onchange="sstvOnPostCorrectionChange()" style="margin:0; padding:5px 7px; font-size:12px;">
+                                    <option value="0">Kapalı (Ham Sinyal)</option>
+                                    <option value="1" selected>Hafif (3-Tap Median — Önerilen)</option>
+                                    <option value="2">Güçlü (5-Tap Median + Renk Yumuşatma)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style="margin-bottom:2px;">🎛️ Frekans Ofseti (Parlaklık/Ton): <span id="sstvFreqOffVal">0 Hz</span></label>
+                                <input type="range" id="sstvFreqOffSlider" min="-150" max="150" step="2" value="0" oninput="sstvOnPostCorrectionChange()" style="margin:0;">
+                            </div>
+                        </div>
+
+                        <div class="grid-2" style="gap:8px; margin-bottom:8px;">
+                            <div>
+                                <label style="margin-bottom:2px;">📐 Eğim (Slant) İnce Ayar: <span id="sstvSlantVal">+0.00%</span></label>
+                                <input type="range" id="sstvSlantSlider" min="-3" max="3" step="0.02" value="0" oninput="sstvOnPostCorrectionChange()" style="margin:0;">
+                            </div>
+                            <div>
+                                <label style="margin-bottom:2px;">↔️ Yatay Faz Kaydır: <span id="sstvPhaseVal">+0.0%</span></label>
+                                <input type="range" id="sstvPhaseSlider" min="-50" max="50" step="0.5" value="0" oninput="sstvOnPostCorrectionChange()" style="margin:0;">
+                            </div>
+                        </div>
+
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button type="button" class="btn-success" style="width:auto; flex:1; padding:6px 8px; font-size:11.5px;" onclick="sstvAutoDetectAndFix()">🔍 Mod &amp; Sync Otomatik Bul (VIS'siz)</button>
+                            <button type="button" class="btn-primary" style="width:auto; flex:1; padding:6px 8px; font-size:11.5px;" onclick="sstvAutoSlantCorrect()">📐 Otomatik Eğim (RANSAC)</button>
+                            <button type="button" class="btn-warning" style="width:auto; padding:6px 8px; font-size:11.5px;" onclick="sstvForceResyncNow()">🎯 Hizala</button>
+                            <button type="button" class="btn-warning" style="width:auto; padding:6px 8px; font-size:11.5px;" onclick="sstvRedecodeCaptured()">🔄 Yeniden Çöz</button>
+                            <button type="button" class="btn-danger" style="width:auto; padding:6px 9px; font-size:11.5px;" onclick="sstvResetCorrections()">Sıfırla</button>
+                        </div>
+                    </div>
+
+                    <div style="margin-top:12px;">
+                        <label style="margin-bottom:4px;">📸 Son Çözülen SSTV Görüntüleri (Galeri):</label>
+                        <div class="sstv-gal-grid" id="sstvGallery"></div>
+                    </div>
+                </div>
+
+                <!-- SAĞ PANEL: SSTV VERİCİ (ENCODER) -->
+                <div class="sstv-card">
+                    <h4>
+                        <span>📤 SSTV Verici (Encoder)</span>
+                        <span class="sstv-meta-pill" id="sstvTxInfoBadge">Robot 36 • 320×240 • ~36 sn</span>
+                    </h4>
+
+                    <div class="grid-2">
+                        <div>
+                            <label>Gönderim Modu:</label>
+                            <select id="sstvTxMode" onchange="sstvRefreshTxPreview()">
+                                <option value="R36" selected>Robot 36 (~36 sn • Hızlı &amp; Popüler)</option>
+                                <option value="R72">Robot 72 (~72 sn • Yüksek Renk)</option>
+                                <option value="M2">Martin 2 (~58 sn • Hızlı RGB)</option>
+                                <option value="M1">Martin 1 (~114 sn • Standart Avrupa)</option>
+                                <option value="S2">Scottie 2 (~71 sn • Hızlı RGB)</option>
+                                <option value="S1">Scottie 1 (~110 sn • Standart)</option>
+                                <option value="SDX">Scottie DX (~269 sn • Uzun Mesafe)</option>
+                                <option value="PD50">PD 50 (~47 sn • YUV)</option>
+                                <option value="PD90">PD 90 (~85 sn • YUV)</option>
+                                <option value="PD120">PD 120 (~126 sn • ISS HD 640×496)</option>
+                                <option value="PD160">PD 160 (~161 sn • 512×400)</option>
+                                <option value="PD180">PD 180 (~187 sn • 640×496)</option>
+                                <option value="PD240">PD 240 (~248 sn • 640×496)</option>
+                                <option value="PD290">PD 290 (~289 sn • 800×616)</option>
+                                <option value="SC2_180">Wraase SC2-180 (~182 sn • RGB)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>Hedef Telsiz:</label>
+                            <select id="sstvTxTarget">
+                                <option value="local">📻 Bu Telsiz (Yerel)</option>
+                                <option value="peer">📻 Eş Telsiz (Uzak IP)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                        <label style="margin:0; flex:1; text-align:center; background:#0056b3; color:#fff; padding:9px 10px; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600;">
+                            🖼️ Resim Seç (JPG / PNG)
+                            <input type="file" accept="image/*" style="display:none;" onchange="sstvOnTxImagePick(event)">
+                        </label>
+                        <button type="button" class="btn-warning" style="width:auto; padding:9px 12px; font-size:13px;" onclick="sstvUseTestCard()">🎨 Test Kartı</button>
+                    </div>
+
+                    <div class="sstv-crt-wrap">
+                        <canvas id="sstvTxCanvas" width="320" height="240"></canvas>
+                    </div>
+
+                    <div style="background:#eef4fb; border:1px solid #cbd5e1; border-radius:6px; padding:8px 10px; margin-bottom:10px;">
+                        <label style="display:inline-flex; align-items:center; gap:5px; margin-bottom:6px; cursor:pointer;">
+                            <input type="checkbox" id="sstvOverlayEn" checked onchange="sstvRefreshTxPreview()"> Çağrı İşareti &amp; Metin Bindirme (Overlay)
+                        </label>
+                        <div class="grid-2" style="gap:8px;">
+                            <div>
+                                <label>Üst Yazı (Çağrı İşareti):</label>
+                                <input type="text" id="sstvOverlayTop" maxlength="16" placeholder="TA2DMX" style="text-transform:uppercase; font-family:monospace; font-weight:bold; margin-bottom:4px;">
+                            </div>
+                            <div>
+                                <label>Alt Yazı (Bilgi / QTH):</label>
+                                <input type="text" id="sstvOverlayBot" maxlength="28" value="ASELSAN 4822 SSTV" style="margin-bottom:4px;">
+                            </div>
+                        </div>
+                        <div style="margin-top:4px;">
+                            <label>TX Ses Seviyesi (FM Deviasyon): <span id="sstvTxGainVal">%75</span></label>
+                            <input type="range" id="sstvTxGain" min="20" max="100" step="5" value="75" oninput="document.getElementById('sstvTxGainVal').innerText='%'+this.value;" style="margin:0;">
+                        </div>
+                    </div>
+
+                    <div class="progress-wrap" id="sstvTxProgWrap" style="margin:8px 0;">
+                        <div class="progress-bar" id="sstvTxProgBar">0%</div>
+                    </div>
+
+                    <div style="display:flex; gap:8px; margin-bottom:8px;">
+                        <button type="button" class="btn-danger" id="btnSstvTxStart" style="flex:1; padding:11px; font-size:14px;" onclick="sstvStartRadioTx()">📡 Telsizden Gönder (TX)</button>
+                        <button type="button" class="btn-warning" id="btnSstvTxStop" style="display:none; width:auto; padding:11px 16px;" onclick="sstvStopRadioTx()">🛑 Durdur</button>
+                    </div>
+
+                    <div class="grid-3" style="gap:6px;">
+                        <button type="button" class="btn-primary" style="padding:7px 6px; font-size:12px;" onclick="sstvPreviewAudio()">🔊 Sesi Dinle</button>
+                        <button type="button" class="btn-success" style="padding:7px 6px; font-size:12px;" onclick="sstvLoopbackTest()">🔁 Dahili Test</button>
+                        <button type="button" class="btn-warning" style="padding:7px 6px; font-size:12px;" onclick="sstvDownloadWav()">💾 WAV İndir</button>
+                    </div>
+
+                    <div id="sstvTxStatus" class="status-msg" style="color:#0b2545; margin-top:8px;">Resim seçin veya test kartı ile gönderime başlayın.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ================================================================
              3. MENU: KANALLAR (CHIRP)
              ================================================================ -->
         <div id="Kanallar" class="tabcontent">
@@ -1385,7 +1810,7 @@ const char* htmlPage = R"rawliteral(
         </div>
 
         <!-- ================================================================
-             4. MENU: KONSOL & AÇIK REST API (PC / ÇİFT TELSİZ KONTROL)
+             5. MENU: KONSOL & AÇIK REST API (PC / ÇİFT TELSİZ KONTROL)
              ================================================================ -->
         <div id="Konsol" class="tabcontent">
             <h3>Seri Port Konsolu ve Canlı Loglar</h3>
@@ -1404,6 +1829,9 @@ const char* htmlPage = R"rawliteral(
                 <ul style="margin:0; padding-left:18px; font-family:monospace; font-size:12.5px;">
                     <li><b>GET  /api/live</b> &rarr; Anlık frekans, kanal, VFO/MR, shift, CTCSS, SQL, TX/RX, güç, çağrı işareti ve IP durumunu JSON döner.</li>
                     <li><b>POST /api/live</b> &rarr; <code>action=step_up|step_down|toggle_shift|toggle_sql|toggle_tone|toggle_pwr|toggle_mode|beep_test</code> veya <code>vfo_freq=145500</code>, <code>mem_ch=1..50</code>, <code>sql_mode=0..5</code>, <code>vfo_tone_pos=0..38</code>, <code>vfo_shift=600</code>, <code>tot_time=60</code></li>
+                    <li><b>GET  /api/audio_rx</b> &rarr; Canlı 8 kHz RX ses akışı (varsayılan 8-bit <code>u8</code>; SSTV/DSP için <code>?fmt=16</code> ile 4&times; oversampled 16-bit <code>int16_le</code> PCM).</li>
+                    <li><b>POST /api/audio_tx</b> &rarr; Canlı Web Mikrofon PTT uplink akışı (<code>action=start|data|stop</code>).</li>
+                    <li><b>POST /api/sstv_tx</b> &rarr; SSTV Encoder canlı 8 kHz Base64 PCM gönderim akışı (<code>action=start|data|stop</code>, 310 sn TOT korumalı) &amp; <b>GET /sstv.js</b> (15 mod Robot36 DSP motoru).</li>
                     <li><b>GET  /getConfig</b> &amp; <b>POST /saveDevice</b> &rarr; Cihaz kimlik, bant ve WiFi ağ modu ayarları.</li>
                     <li><b>GET  /getChannels</b> &amp; <b>POST /saveChannels</b> &rarr; 50 hafıza kanalını JSON olarak okuma/yazma.</li>
                     <li><b>POST /sendAprsNow</b> &rarr; Anında APRS paketi gönderme.</li>
@@ -1412,7 +1840,7 @@ const char* htmlPage = R"rawliteral(
         </div>
 
         <!-- ================================================================
-             5. MENU: SISTEM & GUNCELLEME (OTA, REBOOT, FABRIKA AYARLARI)
+             6. MENU: SISTEM & GUNCELLEME (OTA, REBOOT, FABRIKA AYARLARI)
              ================================================================ -->
         <div id="OTA" class="tabcontent">
             <h3>OTA Kablosuz Yazılım Güncelleme</h3>
@@ -1536,8 +1964,11 @@ const char* htmlPage = R"rawliteral(
 
     function updateFrontPanelUI(d) {
         liveState = d;
+        if (window.sstvSyncRadioState) window.sstvSyncRadioState(d);
         const isUhf = (Number(d.radio_type) === 1);
         document.getElementById('navModel').innerText = isUhf ? 'ASELSAN 4826' : 'ASELSAN 4822';
+        if (d.callsign) document.getElementById('navCallsign').innerText = d.callsign;
+        if (d.ver) document.getElementById('navVersion').innerText = d.ver;
         let csTag = d.callsign ? (' [' + d.callsign + ']') : '';
         document.getElementById('panelModelTitle').innerText = (isUhf
             ? 'MV 4826 UHF / FM (428.150 - 450.000 MHz)'
@@ -1728,7 +2159,7 @@ const char* htmlPage = R"rawliteral(
     }
 
     function setRxVolume(isPeer, val) {
-        const pct = Math.max(0, Math.min(150, Number(val)));
+        const pct = Math.max(0, Math.min(200, Number(val)));
         if (isPeer) {
             const lbl = document.getElementById('peerRxVolText');
             if (lbl) lbl.innerText = '%' + pct;
@@ -1742,7 +2173,8 @@ const char* htmlPage = R"rawliteral(
         }
     }
 
-    function playPcmChunk(u8, isPeer) {
+    function playPcmChunk(u8, isPeer, fromSstv) {
+        if (!fromSstv && window.sstvOnRadioPcm) window.sstvOnRadioPcm(u8, isPeer);
         if (!u8 || u8.length < 16 || !audioCtx) return;
         const buf = audioCtx.createBuffer(1, u8.length, 8000);
         const ch = buf.getChannelData(0);
@@ -1777,6 +2209,9 @@ const char* htmlPage = R"rawliteral(
         }
     }
 
+    let localRxInFlight = false;
+    let peerRxInFlight = false;
+
     function toggleWebAudioRx(isPeer) {
         ensureAudioCtx();
         if (isPeer) {
@@ -1784,19 +2219,26 @@ const char* htmlPage = R"rawliteral(
             if (peerRxTimer) {
                 clearInterval(peerRxTimer);
                 peerRxTimer = null;
+                peerRxInFlight = false;
                 btn.classList.remove('listening');
                 btn.innerText = '🔊 Web Ses Dinle (RX)';
             } else {
                 btn.classList.add('listening');
                 btn.innerText = '🔊 Dinleniyor (Kapat)';
                 peerNextPlayTime = 0;
+                peerRxInFlight = false;
                 peerRxTimer = setInterval(() => {
+                    if (webPttTimer || peerRxInFlight) return;
                     let base = getPeerBaseUrl();
                     if (!base) return;
-                    fetch(base + '/api/audio_rx')
+                    peerRxInFlight = true;
+                    const ctrl = new AbortController();
+                    const tid = setTimeout(() => ctrl.abort(), 800);
+                    fetch(base + '/api/audio_rx', { signal: ctrl.signal })
                         .then(r => r.arrayBuffer())
                         .then(ab => { if (ab.byteLength > 0) playPcmChunk(new Uint8Array(ab), true); })
-                        .catch(() => {});
+                        .catch(() => {})
+                        .finally(() => { clearTimeout(tid); peerRxInFlight = false; });
                 }, 160);
             }
         } else {
@@ -1804,17 +2246,24 @@ const char* htmlPage = R"rawliteral(
             if (localRxTimer) {
                 clearInterval(localRxTimer);
                 localRxTimer = null;
+                localRxInFlight = false;
                 btn.classList.remove('listening');
                 btn.innerText = '🔊 Web Ses Dinle (RX)';
             } else {
                 btn.classList.add('listening');
                 btn.innerText = '🔊 Dinleniyor (Kapat)';
                 localNextPlayTime = 0;
+                localRxInFlight = false;
                 localRxTimer = setInterval(() => {
-                    fetch('/api/audio_rx')
+                    if (webPttTimer || localRxInFlight) return;
+                    localRxInFlight = true;
+                    const ctrl = new AbortController();
+                    const tid = setTimeout(() => ctrl.abort(), 800);
+                    fetch('/api/audio_rx', { signal: ctrl.signal })
                         .then(r => r.arrayBuffer())
                         .then(ab => { if (ab.byteLength > 0) playPcmChunk(new Uint8Array(ab), false); })
-                        .catch(() => {});
+                        .catch(() => {})
+                        .finally(() => { clearTimeout(tid); localRxInFlight = false; });
                 }, 160);
             }
         }
@@ -1823,21 +2272,117 @@ const char* htmlPage = R"rawliteral(
     let webPttTimer = null;
     let webPttPeerMode = false;
     let micStream = null;
+    let micSource = null;
     let micProcessor = null;
     let micMuteGain = null;
     let txPcmHexBuf = '';
     let txInFlight = false;
     let txKeepaliveTick = 0;
 
-    function sendTxPayload(base, bodyStr) {
+    function copyTextHelper(txt, btnEl) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(() => {});
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+        if (btnEl) {
+            const old = btnEl.innerText;
+            btnEl.innerText = '✅ Kopyalandı!';
+            setTimeout(() => { btnEl.innerText = old; }, 1500);
+        }
+    }
+
+    function showMicInsecureHelp(errMsg) {
+        const box = document.getElementById('micPermHelp');
+        if (!box) return;
+        const orig = window.location.origin || 'http://192.168.4.1';
+        const flagUrl = 'chrome://flags/#unsafely-treat-insecure-origin-as-secure';
+        box.style.display = 'block';
+        box.innerHTML =
+            `<div style="font-weight:700; color:#fbbf24; margin-bottom:4px;">⚠️ Tarayıcı Mikrofon Erişimini Engelledi (${errMsg || 'HTTP Güvenlik Kuralı'})</div>` +
+            `<div>Chrome / Edge / Brave tarayıcıları <code>${orig}</code> (HTTPS olmayan yerel IP) üzerinde mikrofonu varsayılan olarak gizler. <b>10 saniyede kalıcı açmak için:</b></div>` +
+            `<div style="margin-top:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center;">` +
+            `<button type="button" class="btn-audio-rx" style="padding:4px 8px; font-size:11px;" onclick="copyTextHelper('${flagUrl}', this)">📋 1. Flag Adresini Kopyala</button>` +
+            `<span style="color:#94a3b8;">➔ Yeni sekmede adres çubuğuna yapıştırıp açın, kutuya:</span>` +
+            `<button type="button" class="btn-audio-rx" style="padding:4px 8px; font-size:11px;" onclick="copyTextHelper('${orig}', this)">📋 2. ${orig} Kopyala</button>` +
+            `<span style="color:#94a3b8;">yazıp <b>Enabled ➔ Relaunch</b> yapın.</span>` +
+            `<button type="button" class="btn-audio-rx" style="padding:4px 8px; font-size:11px; margin-left:auto;" onclick="document.getElementById('micPermHelp').style.display='none'">✖ Kapat</button>` +
+            `</div>`;
+    }
+
+    async function ensureMicReady() {
+        if (micStream && micProcessor) return true;
+        const getUM = (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+            ? (c) => navigator.mediaDevices.getUserMedia(c)
+            : (navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia
+                ? (c) => new Promise((res, rej) => (navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia).call(navigator, c, res, rej))
+                : null);
+
+        if (!getUM) {
+            showMicInsecureHelp('HTTP üzerinde mediaDevices kapalı');
+            return false;
+        }
+        try {
+            ensureAudioCtx();
+            micStream = await getUM({
+                audio: {
+                    echoCancellation: false,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                }
+            });
+            const box = document.getElementById('micPermHelp');
+            if (box) box.style.display = 'none';
+            micSource = audioCtx.createMediaStreamSource(micStream);
+            micProcessor = audioCtx.createScriptProcessor(2048, 1, 1);
+            micMuteGain = audioCtx.createGain();
+            micMuteGain.gain.value = 0;
+            const ratio = audioCtx.sampleRate / 8000.0;
+            micProcessor.onaudioprocess = function(e) {
+                if (!webPttTimer) return;
+                const input = e.inputBuffer.getChannelData(0);
+                const outLen = Math.floor(input.length / ratio);
+                let hex = '';
+                let peak = 0;
+                for (let i = 0; i < outLen; i++) {
+                    let s = input[Math.floor(i * ratio)];
+                    let av = Math.abs(s);
+                    if (av > peak) peak = av;
+                    let boosted = Math.tanh(s * 4.5);
+                    let b = Math.max(0, Math.min(255, Math.round((boosted + 1.0) * 127.5)));
+                    hex += b.toString(16).padStart(2, '0');
+                }
+                let pct = Math.min(100, Math.round(peak * 350));
+                const vuB = document.getElementById(webPttPeerMode ? 'peerVuBar' : 'vuBar');
+                const vuT = document.getElementById(webPttPeerMode ? 'peerVuText' : 'vuText');
+                if (vuB) vuB.style.width = pct + '%';
+                if (vuT) vuT.innerText = 'MİK: %' + pct;
+                if (txPcmHexBuf.length < 4800) {
+                    txPcmHexBuf += hex;
+                }
+            };
+            micSource.connect(micProcessor);
+            micProcessor.connect(micMuteGain);
+            micMuteGain.connect(audioCtx.destination);
+            return true;
+        } catch (err) {
+            showMicInsecureHelp(err && err.name ? err.name : 'Mikrofon izni verilmedi');
+            return false;
+        }
+    }
+
+    function sendTxPayload(base, queryStr) {
         if (txInFlight) return;
         txInFlight = true;
         const ctrl = new AbortController();
-        const tid = setTimeout(() => ctrl.abort(), 800);
-        fetch(base + '/api/audio_tx', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: bodyStr,
+        const tid = setTimeout(() => ctrl.abort(), 2000);
+        fetch(base + '/api/audio_tx?' + queryStr, {
+            method: 'GET',
             signal: ctrl.signal
         }).catch(() => {}).finally(() => {
             clearTimeout(tid);
@@ -1851,6 +2396,11 @@ const char* htmlPage = R"rawliteral(
         txPcmHexBuf = '';
         txInFlight = false;
         txKeepaliveTick = 0;
+
+        if (!micStream) {
+            ensureMicReady();
+        }
+
         let btn = document.getElementById(isPeer ? 'peerBtnWebPtt' : 'btnWebPtt');
         btn.classList.add('tx-down');
         btn.innerText = '🔴 GÖNDERİLİYOR (TX)...';
@@ -1858,10 +2408,15 @@ const char* htmlPage = R"rawliteral(
         let base = isPeer ? getPeerBaseUrl() : '';
         sendTxPayload(base, 'action=start');
         webPttTimer = setInterval(() => {
-            if (txPcmHexBuf.length > 0) {
+            if (txInFlight) return;
+            if (txPcmHexBuf.length >= 640) {
                 let chunk = txPcmHexBuf;
-                if (chunk.length > 2400) chunk = chunk.slice(-2400);
-                txPcmHexBuf = '';
+                if (chunk.length > 2800) {
+                    chunk = txPcmHexBuf.slice(0, 2800);
+                    txPcmHexBuf = txPcmHexBuf.slice(2800);
+                } else {
+                    txPcmHexBuf = '';
+                }
                 txKeepaliveTick = 0;
                 sendTxPayload(base, 'pcm=' + chunk);
             } else {
@@ -1871,38 +2426,7 @@ const char* htmlPage = R"rawliteral(
                     sendTxPayload(base, 'action=keepalive');
                 }
             }
-        }, 160);
-
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-            try {
-                ensureAudioCtx();
-                micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const src = audioCtx.createMediaStreamSource(micStream);
-                micProcessor = audioCtx.createScriptProcessor(2048, 1, 1);
-                micMuteGain = audioCtx.createGain();
-                micMuteGain.gain.value = 0;
-                const ratio = audioCtx.sampleRate / 8000.0;
-                micProcessor.onaudioprocess = function(e) {
-                    if (!webPttTimer) return;
-                    const input = e.inputBuffer.getChannelData(0);
-                    const outLen = Math.floor(input.length / ratio);
-                    let hex = '';
-                    for (let i = 0; i < outLen; i++) {
-                        let s = input[Math.floor(i * ratio)];
-                        let b = Math.max(0, Math.min(255, Math.round((s + 1.0) * 127.5)));
-                        hex += b.toString(16).padStart(2, '0');
-                    }
-                    if (txPcmHexBuf.length < 4800) {
-                        txPcmHexBuf += hex;
-                    }
-                };
-                src.connect(micProcessor);
-                micProcessor.connect(micMuteGain);
-                micMuteGain.connect(audioCtx.destination);
-            } catch (err) {
-                // HTTP uzerinde mikrofon izni kapaliysa yalnizca tasiyici PTT aktif kalir
-            }
-        }
+        }, 170);
     }
 
     function stopWebPtt(isPeer) {
@@ -1911,20 +2435,13 @@ const char* htmlPage = R"rawliteral(
         webPttTimer = null;
         txPcmHexBuf = '';
         txInFlight = false;
-        if (micProcessor) { try { micProcessor.disconnect(); } catch(e){} micProcessor = null; }
-        if (micMuteGain) { try { micMuteGain.disconnect(); } catch(e){} micMuteGain = null; }
-        if (micStream) { try { micStream.getTracks().forEach(t => t.stop()); } catch(e){} micStream = null; }
 
         let btn = document.getElementById(isPeer ? 'peerBtnWebPtt' : 'btnWebPtt');
         btn.classList.remove('tx-down');
         btn.innerText = '🎙️ BAS-KONUŞ (PTT)';
 
         let base = isPeer ? getPeerBaseUrl() : '';
-        fetch(base + '/api/audio_tx', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-            body: 'action=stop'
-        }).catch(() => {});
+        fetch(base + '/api/audio_tx?action=stop', { method: 'GET' }).catch(() => {});
     }
 
     let activePeerIp = '';
@@ -2051,9 +2568,15 @@ const char* htmlPage = R"rawliteral(
         scanningPeer = false;
     }
 
+    let livePollInFlight = false;
+    let peerPollInFlight = false;
+
     function pollLiveState() {
-        if (document.getElementById('Ayarlar').style.display !== 'block') return;
-        fetch('/api/live')
+        if (webPttTimer || livePollInFlight || document.getElementById('Ayarlar').style.display !== 'block') return;
+        livePollInFlight = true;
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 1400);
+        fetch('/api/live', { signal: ctrl.signal })
             .then(res => res.json())
             .then(data => {
                 document.getElementById('syncDot').style.background = '#10b981';
@@ -2063,14 +2586,21 @@ const char* htmlPage = R"rawliteral(
             .catch(() => {
                 document.getElementById('syncDot').style.background = '#ef4444';
                 document.getElementById('syncText').innerText = 'BAĞLANTI BEKLENİYOR';
+            })
+            .finally(() => {
+                clearTimeout(tid);
+                livePollInFlight = false;
             });
     }
 
     function pollPeerLiveState() {
-        if (!dualActive || document.getElementById('Ayarlar').style.display !== 'block') return;
+        if (peerPollInFlight || !dualActive || document.getElementById('Ayarlar').style.display !== 'block') return;
         let base = getPeerBaseUrl();
         if (!base) return;
-        fetch(base + '/api/live')
+        peerPollInFlight = true;
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 1400);
+        fetch(base + '/api/live', { signal: ctrl.signal })
             .then(res => res.json())
             .then(data => {
                 document.getElementById('peerSyncDot').style.background = '#10b981';
@@ -2080,6 +2610,10 @@ const char* htmlPage = R"rawliteral(
             .catch(() => {
                 document.getElementById('peerSyncDot').style.background = '#ef4444';
                 document.getElementById('peerSyncText').innerText = 'EŞ TELSİZ YOK';
+            })
+            .finally(() => {
+                clearTimeout(tid);
+                peerPollInFlight = false;
             });
     }
 
@@ -2285,6 +2819,8 @@ const char* htmlPage = R"rawliteral(
             loadChannels();
         } else if (tabName === 'Ayarlar') {
             pollLiveState();
+        } else if (tabName === 'SSTV') {
+            if (window.sstvOnTabOpen) window.sstvOnTabOpen();
         }
     }
 
@@ -2678,6 +3214,7 @@ const char* htmlPage = R"rawliteral(
         xhr.send(formData);
     }
     </script>
+    <script src="/sstv.js?v=5"></script>
 </body>
 </html>
 )rawliteral";
@@ -2726,6 +3263,7 @@ static void sendLiveStateJson() {
     String cleanCall = trimStoredString(mycall);
 
     String json = "{";
+    json += "\"ver\":\"v" + String(SW_MAJOR) + "." + String(SW_MINOR) + "\",";
     json += "\"callsign\":\"" + jsonEscape(cleanCall) + "\",";
     json += "\"ip\":\"" + getCurrentDeviceIp() + "\",";
     json += "\"freq\":" + String(current_ch.frequency) + ",";
@@ -2751,8 +3289,8 @@ static void sendLiveStateJson() {
 
 void handleRoot() {
     sendCorsHeaders();
-    String versionString = "v" + String(SW_MAJOR) + "." + String(SW_MINOR);
     if (!isSetupDone) {
+        String versionString = "v" + String(SW_MAJOR) + "." + String(SW_MINOR);
         String page = String(setupHtmlPage);
         page.replace("%VERSION%", versionString);
         page.replace("%SEL_VHF%", radio_type == 0 ? "selected" : "");
@@ -2761,10 +3299,16 @@ void handleRoot() {
         page.replace("%CHK_UHF%", radio_type == 1 ? "checked" : "");
         server.send(200, "text/html", page);
     } else {
-        String page = String(htmlPage);
-        page.replace("%VERSION%", versionString);
-        page.replace("%CALLSIGN%", trimStoredString(mycall));
-        server.send(200, "text/html", page);
+        size_t totalLen = strlen(htmlPage);
+        server.setContentLength(totalLen);
+        server.send(200, "text/html", "");
+        size_t offset = 0;
+        while (offset < totalLen) {
+            size_t chunk = totalLen - offset;
+            if (chunk > 4096) chunk = 4096;
+            server.sendContent(htmlPage + offset, chunk);
+            offset += chunk;
+        }
     }
 }
 
@@ -2860,25 +3404,39 @@ void initWebUI() {
         webAudioRxActive = true;
         lastAudioRxPollMs = millis();
 
-        static uint8_t pcmOutBuf[2048];
-        uint16_t count = 0;
+        bool want16 = (server.hasArg("fmt") && server.arg("fmt") == "16");
         uint16_t head = audioRxHead;
         uint16_t tail = audioRxTail;
 
-        while (tail != head && count < sizeof(pcmOutBuf)) {
-            pcmOutBuf[count++] = audioRxRing[tail];
-            tail = (tail + 1) & (AUDIO_RING_SIZE - 1);
-        }
-        audioRxTail = tail;
-
         server.sendHeader("Cache-Control", "no-store, no-cache");
         server.sendHeader("Connection", "close");
-        server.send_P(200, "application/octet-stream", (const char*)pcmOutBuf, count);
+
+        if (want16) {
+            static int16_t pcm16OutBuf[2048];
+            uint16_t count = 0;
+            while (tail != head && count < 2048) {
+                pcm16OutBuf[count++] = audioRxRing[tail];
+                tail = (tail + 1) & (AUDIO_RX_RING_SIZE - 1);
+            }
+            audioRxTail = tail;
+            server.send_P(200, "application/octet-stream", (const char*)pcm16OutBuf, count * sizeof(int16_t));
+        } else {
+            static uint8_t pcmOutBuf[4096];
+            uint16_t count = 0;
+            while (tail != head && count < sizeof(pcmOutBuf)) {
+                int32_t v = ((int32_t)audioRxRing[tail] >> 7) + 128;
+                if (v < 0) v = 0;
+                else if (v > 255) v = 255;
+                pcmOutBuf[count++] = (uint8_t)v;
+                tail = (tail + 1) & (AUDIO_RX_RING_SIZE - 1);
+            }
+            audioRxTail = tail;
+            server.send_P(200, "application/octet-stream", (const char*)pcmOutBuf, count);
+        }
     });
 
-    server.on("/api/audio_tx", HTTP_POST, []() {
+    server.on("/api/audio_tx", HTTP_ANY, []() {
         sendCorsHeaders();
-        server.sendHeader("Connection", "close");
         if (server.hasArg("action")) {
             String act = server.arg("action");
             if (act == "start" || act == "keepalive") {
@@ -2893,7 +3451,7 @@ void initWebUI() {
             setWebPttState(true);
             const String &hexStr = server.arg("pcm");
             int hexLen = hexStr.length();
-            if (hexLen > 3072) hexLen = 3072;
+            if (hexLen > 4096) hexLen = 4096;
             uint16_t head = audioTxHead;
             uint16_t tail = audioTxTail;
             for (int i = 0; i + 1 < hexLen; i += 2) {
@@ -2902,9 +3460,9 @@ void initWebUI() {
                 uint8_t n1 = (c1 >= '0' && c1 <= '9') ? (c1 - '0') : ((c1 >= 'a' && c1 <= 'f') ? (c1 - 'a' + 10) : ((c1 >= 'A' && c1 <= 'F') ? (c1 - 'A' + 10) : 0));
                 uint8_t n2 = (c2 >= '0' && c2 <= '9') ? (c2 - '0') : ((c2 >= 'a' && c2 <= 'f') ? (c2 - 'a' + 10) : ((c2 >= 'A' && c2 <= 'F') ? (c2 - 'A' + 10) : 0));
                 uint8_t sample = (n1 << 4) | n2;
-                uint16_t nextHead = (head + 1) & (AUDIO_RING_SIZE - 1);
+                uint16_t nextHead = (head + 1) & (AUDIO_TX_RING_SIZE - 1);
                 if (nextHead == tail) {
-                    tail = (tail + 1) & (AUDIO_RING_SIZE - 1);
+                    tail = (tail + 1) & (AUDIO_TX_RING_SIZE - 1);
                 }
                 audioTxRing[head] = sample;
                 head = nextHead;
@@ -2914,6 +3472,9 @@ void initWebUI() {
         }
         server.send(200, "text/plain", "OK");
     });
+
+    // SSTV DSP JS & Base64 PCM TX Endpoint'leri
+    registerSstvEndpoints(server);
 
     // ------------------------------------------------------------------------
     // CANLI ON PANEL DURUM OKUMA VE ANLIK KONTROL (/api/live)
